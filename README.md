@@ -1,9 +1,9 @@
 # LaunchpadPro
 
-[![Release](https://img.shields.io/github/v/release/leomcga/LaunchpadPro)](https://github.com/leomcga/LaunchpadPro/releases/latest)
+[![Release](https://img.shields.io/github/v/release/leo-bymii/LaunchpadPro)](https://github.com/leo-bymii/LaunchpadPro/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-macOS%2026%2B-lightgrey)
-[![Website](https://img.shields.io/badge/website-leomcga.github.io%2FLaunchpadPro-2f7df6)](https://leomcga.github.io/LaunchpadPro/)
+[![Website](https://img.shields.io/badge/website-leo--bymii.github.io%2FLaunchpadPro-2f7df6)](https://leo-bymii.github.io/LaunchpadPro/)
 
 ![LaunchpadPro full-screen launcher](docs/assets/screenshot.jpg)
 
@@ -13,7 +13,7 @@ LaunchpadPro is a native macOS app launcher built with SwiftUI and AppKit. It gi
 
 - Full-screen paged app grid
 - Fast app search
-- Drag-and-drop app ordering
+- Drag-and-drop ordering with animated reflow at up to 120 Hz
 - Folder creation, renaming, scrolling, and drag-out behavior
 - Trackpad-friendly page swiping with damped motion
 - Native five-finger pinch-to-open gesture
@@ -25,14 +25,13 @@ LaunchpadPro is a native macOS app launcher built with SwiftUI and AppKit. It gi
 
 ## Download
 
-Current release: **LaunchpadPro 1.2.2 (build 1)**.
+**LaunchpadPro 1.2.5** fixes the missing animation when you reorder icons.
 
-Download the signed and notarized
-[`LaunchpadPro.dmg`](https://github.com/leomcga/LaunchpadPro/releases/download/v1.2.2/LaunchpadPro.dmg),
-open it, then drag `LaunchpadPro.app` into `Applications`.
+Download [`LaunchpadPro.dmg`](https://github.com/leo-bymii/LaunchpadPro/releases/download/v1.2.5/LaunchpadPro.dmg).
+Quit the previous version, open the disk image and drag `LaunchpadPro.app` into Applications.
+Your layout and settings are preserved.
 
-The current public build is signed with a Developer ID certificate and notarized
-by Apple, so it can be opened normally after installation.
+The app is signed with Developer ID and notarized by Apple.
 
 ## Requirements
 

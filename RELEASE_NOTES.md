@@ -1,3 +1,20 @@
+## LaunchpadPro 1.2.5
+
+LaunchpadPro 1.2.5 fixes the icon reordering issue in 1.2.4. Neighbouring icons now slide into place while you drag.
+
+### What's changed
+
+- Icons follow the point where you picked them up, including when you drag across pages.
+- Neighbouring icons slide aside and change direction smoothly when you reverse a drag.
+- Drag animations follow the display refresh rate, up to 120 Hz on supported displays.
+- Dropping an icon saves the layout in the background. The app finishes pending writes before quitting.
+
+### Install
+
+Download `LaunchpadPro.dmg`, open it, and drag `LaunchpadPro.app` into Applications. If upgrading, quit the previous version first. Your layout and settings are preserved.
+
+Requires macOS 26 or later. The universal app supports Apple silicon and Intel. It is signed with Developer ID and notarized by Apple.
+
 ## LaunchpadPro 1.2.4
 
 LaunchpadPro 1.2.4 rebuilds horizontal paging for 120Hz ProMotion displays:

@@ -1,120 +1,167 @@
 import AppKit
+import Observation
 import QuartzCore
 import SwiftUI
 
-struct PageStripReorder {
-    private var generation: UInt64 = 0
-    private var tokens: [String: UInt64] = [:]
+/// Only the tile being moved observes its position. Pointer samples never
+/// invalidate the grid or replace the hosting view that owns the gesture.
+@MainActor @Observable
+final class PageIconMotion {
+    var center: CGPoint?
+    var lifted = false
+    var inFront = false
+    var isFolderTarget = false
+}
 
-    func token(for id: String) -> UInt64 { tokens[id, default: 0] }
+@MainActor
+final class PageDragMotion {
+    private struct Move {
+        let x: SnapSpring
+        let y: SnapSpring
 
-    // Called only by drag preview/commit/merge, never by paging or view evaluation.
-    mutating func record(from old: [[LaunchEntry]], to new: [[LaunchEntry]], releasedID: String? = nil) {
+        init(from: CGPoint, to: CGPoint, velocity: CGPoint, time: TimeInterval) {
+            let tuning = PagerTuning(stiffness: 680, dampingRatio: 0.82)
+            x = SnapSpring(from: from.x, to: to.x, velocity: velocity.x, time: time, tuning: tuning)
+            y = SnapSpring(from: from.y, to: to.y, velocity: velocity.y, time: time, tuning: tuning)
+        }
+    }
+
+    private var icons: [String: PageIconMotion] = [:]
+    private var moves: [String: Move] = [:]
+    private(set) var draggedID: String?
+    private var grabOffset = CGSize.zero
+    private(set) var pointer = CGPoint.zero
+    private var pendingGap: (time: TimeInterval, open: () -> Void)?
+
+    var folderTargetID: String? {
+        didSet {
+            if let oldValue { icons[oldValue]?.isFolderTarget = false }
+            if let folderTargetID { icons[folderTargetID]?.isFolderTarget = true }
+        }
+    }
+    var needsFrames: Bool { draggedID != nil || !moves.isEmpty }
+
+    func icon(for id: String) -> PageIconMotion {
+        if let icon = icons[id] { return icon }
+        let icon = PageIconMotion()
+        icons[id] = icon
+        return icon
+    }
+
+    func retainEntries(_ entries: [PlacedEntry]) {
+        let ids = Set(entries.map(\.id))
+        icons = icons.filter { ids.contains($0.key) }
+        moves = moves.filter { ids.contains($0.key) }
+    }
+
+    func begin(id: String, center: CGPoint, start: CGPoint, stripX: CGFloat) {
+        let icon = icon(for: id)
+        let origin = icon.center ?? center
+        moves[id] = nil
+        draggedID = id
+        grabOffset = CGSize(width: origin.x - start.x, height: origin.y - start.y)
+        icon.inFront = true
+        icon.lifted = true
+        track(CGPoint(x: start.x - stripX, y: start.y), stripX: stripX)
+    }
+
+    // Approaching an icon along its centerline must leave it available
+    // for a folder drop. Open a gap when the pointer rests between icons.
+    func openGapOnPause(at time: TimeInterval, _ open: @escaping () -> Void) {
+        if pendingGap == nil { pendingGap = (time, open) }
+    }
+
+    func track(_ point: CGPoint, stripX: CGFloat) {
+        if point != pointer { pendingGap = nil }
+        pointer = point
+        guard let draggedID else { return }
+        let center = CGPoint(x: point.x + stripX + grabOffset.width, y: point.y + grabOffset.height)
+        let icon = icons[draggedID]
+        if icon?.center != center { icon?.center = center }
+    }
+
+    /// Retarget from the last displayed position, carrying the current
+    /// velocity across reversals. A drop also animates an unchanged slot.
+    func reflow(from old: [[LaunchEntry]], to new: [[LaunchEntry]], geometry: PageGridGeometry,
+                releasing: Bool = false, time: TimeInterval) {
         let before = PageStripReordering.locations(in: old)
         let after = PageStripReordering.locations(in: new)
-        generation &+= 1
-        for (id, location) in after {
-            if let previous = before[id], previous != location || id == releasedID {
-                tokens[id] = generation
+        let releasedID = releasing ? draggedID : nil
+        if releasing {
+            pendingGap = nil
+            if let draggedID { icons[draggedID]?.lifted = false }
+            draggedID = nil
+            folderTargetID = nil
+        }
+        for (id, destination) in after {
+            guard id != draggedID, let origin = before[id], let icon = icons[id],
+                  origin != destination || id == releasedID else { continue }
+            let start = icon.center ?? geometry.center(page: origin.page, index: origin.index)
+            let end = geometry.center(page: destination.page, index: destination.index)
+            let previous = moves[id]
+            let velocity = CGPoint(x: previous?.x.sample(at: time).velocity ?? 0,
+                                   y: previous?.y.sample(at: time).velocity ?? 0)
+            icon.center = start
+            moves[id] = Move(from: start, to: end, velocity: velocity, time: time)
+        }
+    }
+
+    func tick(time: TimeInterval, stripX: CGFloat) {
+        if draggedID != nil { track(pointer, stripX: stripX) }
+        if let pendingGap, time - pendingGap.time >= 0.065 {
+            self.pendingGap = nil
+            pendingGap.open()
+        }
+        for (id, move) in moves {
+            let x = move.x.sample(at: time)
+            let y = move.y.sample(at: time)
+            if move.x.isSettled(x), move.y.isSettled(y) {
+                icons[id]?.center = nil
+                icons[id]?.inFront = false
+                moves[id] = nil
+            } else {
+                icons[id]?.center = CGPoint(x: x.position, y: y.position)
             }
         }
     }
-}
 
-struct PageStripReorderAnimation: ViewModifier {
-    static let flow = Animation.spring(response: 0.24, dampingFraction: 0.80)
-    let reorderToken: UInt64
-    var animationsDisabled = false
-
-    func body(content: Content) -> some View {
-        content
-            .animation(animationsDisabled ? nil : Self.flow, value: reorderToken)
-            // Page-window changes and folder transactions cannot animate grid positions.
-            .transaction { $0.animation = nil }
+    func cancel() {
+        pendingGap = nil
+        folderTargetID = nil
+        if let draggedID {
+            icons[draggedID]?.center = nil
+            icons[draggedID]?.lifted = false
+            icons[draggedID]?.inFront = false
+        }
+        draggedID = nil
+        for id in moves.keys {
+            icons[id]?.center = nil
+            icons[id]?.inFront = false
+        }
+        moves.removeAll()
     }
 }
 
 struct PageStripEntryPlacement: ViewModifier {
     let position: CGPoint
-    let reorderToken: UInt64
-    var isDragging = false
-    var animationsDisabled = false
-
-    // Transactions from the outer graph do not reliably cross the NSHostingView
-    // boundary (drag updates arrive from a gesture inside this host), so the
-    // reflow spring is started here, as a state change owned by the hosted graph.
-    @State private var shown: CGPoint?
-    @State private var lastToken: UInt64?
+    let motion: PageIconMotion
 
     func body(content: Content) -> some View {
         content
-            // Keep the gesture owner mounted, but hide its icon AND label immediately.
-            .opacity(isDragging ? 0 : 1)
-            .transaction { $0.animation = nil }
-            .position(shown ?? position)
+            .scaleEffect(motion.lifted ? 1.10 : 1)
+            .shadow(color: .black.opacity(motion.lifted ? 0.32 : 0), radius: 12, y: 7)
+            .animation(.spring(response: 0.19, dampingFraction: 0.82), value: motion.lifted)
+            .position(motion.center ?? position)
+            .zIndex(motion.inFront ? 2 : 1)
             .transition(.identity)
-            .onAppear {
-                shown = position
-                lastToken = reorderToken
-            }
-            .onChange(of: position) { _, newPosition in
-                let reordered = lastToken != reorderToken
-                lastToken = reorderToken
-                if reordered && !animationsDisabled && !isDragging {
-                    withAnimation(PageStripReorderAnimation.flow) { shown = newPosition }
-                } else {
-                    var transaction = Transaction()
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) { shown = newPosition }
-                }
-            }
-    }
-}
-
-/// Hide SwiftUI drawing, not the NSView: AppKit alpha/isHidden changes can stop
-/// routing events to the hosting view that owns the ongoing drag.
-struct PageStripDragVisibility: ViewModifier {
-    let hidden: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(hidden ? 0 : 1)
-            .animation(nil, value: hidden)
-    }
-}
-
-struct PageDragGrid<EntryContent: View>: View {
-    let entries: [PlacedEntry]
-    let positions: [String: CGPoint]
-    let geometry: PageGridGeometry
-    let stripOffset: CGFloat
-    let hiddenID: String?
-    @ViewBuilder var entryContent: (PlacedEntry) -> EntryContent
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(entries) { placed in
-                entryContent(placed)
-                    .frame(width: geometry.cell.width, height: geometry.cell.height)
-                    .opacity(placed.id == hiddenID ? 0 : 1)
-                    .transaction { $0.animation = nil }
-                    .position(PageGridGeometry.viewportPosition(
-                        positions[placed.id] ?? geometry.center(page: placed.page, index: placed.index),
-                        stripOffset: stripOffset
-                    ))
-                    .transition(.identity)
-            }
-        }
-        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+            .transaction { $0.animation = nil }
     }
 }
 
 enum PageStripWindow {
     static func entries(
         from entries: [PlacedEntry],
-        activeLocations: [String: (page: Int, index: Int)],
+        activeLocations: [String: PageStripReordering.Location],
         restingPage: Int,
         draggingID: String?
     ) -> [PlacedEntry] {
@@ -212,7 +259,6 @@ struct PageStripRepresentable: NSViewRepresentable {
         let view = PageStripContainerView(frame: CGRect(origin: .zero, size: size))
         var root = content
         root.dimAnimated = !context.transaction.disablesAnimations
-        root.reorderAnimationsDisabled = context.transaction.disablesAnimations || root.hiddenForDrag
         view.install(content: root, size: stripSize)
         view.lastSignature = root.renderSignature
         view.hitTestingEnabled = hitTestingEnabled
@@ -227,12 +273,10 @@ struct PageStripRepresentable: NSViewRepresentable {
         view.excludedRects = excludedRects
         var root = content
         root.dimAnimated = !context.transaction.disablesAnimations
-        root.reorderAnimationsDisabled = context.transaction.disablesAnimations || root.hiddenForDrag
-        // Re-assigning rootView on every pointer move (the outer view re-renders
-        // with each drag event) cuts in-flight reflow springs inside the host.
         // Only hand over content when something the strip renders has changed.
         let signature = root.renderSignature
         guard signature != view.lastSignature else { return }
+        root.drag.retainEntries(root.entries)
         view.lastSignature = signature
         withTransaction(context.transaction) {
             view.store?.content = root
@@ -249,56 +293,45 @@ struct PageStripRepresentable: NSViewRepresentable {
 }
 
 struct PageStripContent: View {
-    @ObservedObject var model: LaunchModel
+    let model: LaunchModel
     let entries: [PlacedEntry]
+    let appNames: [String: String]
     let positions: [String: CGPoint]
-    let reorder: PageStripReorder
+    let drag: PageDragMotion
     let size: CGSize
     let geometry: PageGridGeometry
     private var cell: CGSize { geometry.cell }
-    let draggingID: String?
-    let folderTargetID: String?
     let dragEnabled: Bool
     let folderProgress: CGFloat
-    var hiddenForDrag = false
     var dimAnimated = true
-    var reorderAnimationsDisabled = false
     var onLaunch: (String) -> Void
     var onDismiss: () -> Void
-    var onDragChanged: (LaunchEntry, CGPoint) -> Void
+    var onDragChanged: (LaunchEntry, CGPoint, CGPoint) -> Void
     var onDragEnded: (CGPoint) -> Void
 
     struct RenderSignature: Equatable {
-        let ids: [String]
-        let coordinates: [CGFloat]
-        let tokens: [UInt64]
-        let entryHashes: [Int]
-        let draggingID: String?
-        let folderTargetID: String?
+        // Committing a preview changes storage order, but the mounted
+        // tiles already have the right coordinates. Keep their graph intact.
+        let entries: Set<LaunchEntry>
+        let positions: [String: CGPoint]
+        let appNames: [String: String]
         let dragEnabled: Bool
         let folderProgress: CGFloat
         let size: CGSize
         let cell: CGSize
         let dimAnimated: Bool
-        let reorderAnimationsDisabled: Bool
-        let hiddenForDrag: Bool
     }
 
     var renderSignature: RenderSignature {
         RenderSignature(
-            ids: entries.map(\.id),
-            coordinates: entries.flatMap { [positions[$0.id]?.x ?? -1, positions[$0.id]?.y ?? -1] },
-            tokens: entries.map { reorder.token(for: $0.id) },
-            entryHashes: entries.map { $0.entry.hashValue },
-            draggingID: draggingID,
-            folderTargetID: folderTargetID,
+            entries: Set(entries.map(\.entry)),
+            positions: positions,
+            appNames: appNames,
             dragEnabled: dragEnabled,
             folderProgress: folderProgress,
             size: size,
             cell: cell,
-            dimAnimated: dimAnimated,
-            reorderAnimationsDisabled: reorderAnimationsDisabled,
-            hiddenForDrag: hiddenForDrag
+            dimAnimated: dimAnimated
         )
     }
 
@@ -310,12 +343,14 @@ struct PageStripContent: View {
                 .onTapGesture { onDismiss() }
 
             ForEach(entries) { placed in
+                let motion = drag.icon(for: placed.id)
                 LauncherEntryView(
                     model: model,
                     entry: placed.entry,
+                    appName: appNames[placed.id],
                     cell: cell,
-                    isDragging: placed.id == draggingID,
-                    isFolderTarget: placed.id == folderTargetID,
+                    isDragging: false,
+                    isFolderTarget: motion.isFolderTarget,
                     onLaunch: onLaunch
                 )
                 .equatable()
@@ -323,11 +358,8 @@ struct PageStripContent: View {
                 .frame(width: cell.width, height: cell.height)
                 .modifier(PageStripEntryPlacement(
                     position: positions[placed.id] ?? geometry.center(page: placed.page, index: placed.index),
-                    reorderToken: reorder.token(for: placed.id),
-                    isDragging: placed.id == draggingID,
-                    animationsDisabled: reorderAnimationsDisabled
+                    motion: motion
                 ))
-                .zIndex(1)
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -337,13 +369,12 @@ struct PageStripContent: View {
         .brightness(Double(-0.16 * folderProgress))
         .opacity(Double(1 - 0.58 * folderProgress))
         .animation(dimAnimated ? .easeInOut(duration: 0.20) : nil, value: folderProgress)
-        .modifier(PageStripDragVisibility(hidden: hiddenForDrag))
         .ignoresSafeArea()
     }
 
     private func dragGesture(_ entry: LaunchEntry) -> some Gesture {
-        DragGesture(minimumDistance: 8, coordinateSpace: .named("page-strip"))
-            .onChanged { onDragChanged(entry, $0.location) }
+        DragGesture(minimumDistance: 5, coordinateSpace: .named("page-strip"))
+            .onChanged { onDragChanged(entry, $0.startLocation, $0.location) }
             .onEnded { onDragEnded($0.location) }
     }
 }

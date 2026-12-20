@@ -16,6 +16,7 @@ final class LaunchModel: ObservableObject {
     private(set) var pageArrangement: [[String]] = []
     private var appIndex: [String: AppRecord] = [:]
     private var loadedLayout: SavedLayout?
+    private let layoutWrites = DispatchQueue(label: "com.leo.launchpadprocodex.layout")
     private var reloadGeneration = 0
 
     let settings = AppSettings.shared
@@ -260,8 +261,9 @@ final class LaunchModel: ObservableObject {
         var cleaned = pages.map { sanitize($0) }.filter { !$0.isEmpty }
         if cleaned.isEmpty { cleaned = [[]] }
         pageArrangement = cleaned.map { $0.map(\.id) }
-        entries = cleaned.flatMap { $0 }
-        settings.sortMode = 0
+        let ordered = cleaned.flatMap { $0 }
+        if entries != ordered { entries = ordered }
+        if settings.sortMode != 0 { settings.sortMode = 0 }
         save()
     }
 
@@ -449,6 +451,7 @@ final class LaunchModel: ObservableObject {
     }
 
     private func load() {
+        finishSaving()
         guard let data = try? Data(contentsOf: layoutURL),
               let layout = try? JSONDecoder().decode(SavedLayout.self, from: data) else {
             loadedLayout = nil
@@ -511,9 +514,20 @@ final class LaunchModel: ObservableObject {
             layoutMemories: layoutMemories
         )
 
-        if let data = try? JSONEncoder().encode(layout) {
-            try? data.write(to: layoutURL, options: .atomic)
+        let destination = layoutURL
+        layoutWrites.async {
+            let write = Result {
+                try JSONEncoder().encode(layout).write(to: destination, options: .atomic)
+            }
+            if case .failure(let error) = write {
+                DispatchQueue.main.async { NSApp.presentError(error) }
+            }
         }
+    }
+
+    // Reads and termination must see the most recent queued snapshot.
+    func finishSaving() {
+        layoutWrites.sync {}
     }
 
     private func currentSlots() -> [SavedLayout.Slot] {

@@ -394,6 +394,7 @@ private struct VerticalLauncherGrid: View {
                         LauncherEntryView(
                             model: model,
                             entry: entry,
+                            appName: entry.appID.map(model.displayName),
                             cell: CGSize(width: cellWidth, height: cellHeight),
                             isDragging: draggingID == entry.id,
                             isFolderTarget: folderTargetID == entry.id,
@@ -521,11 +522,12 @@ struct LauncherEntryView: View, Equatable {
         let cell: CGSize
         var isDragging: Bool
         var isFolderTarget: Bool
+        var appName: String?
     }
 
-    @ObservedObject var model: LaunchModel
-
+    let model: LaunchModel
     let entry: LaunchEntry
+    let appName: String?
     let cell: CGSize
     var isDragging: Bool
     var isFolderTarget: Bool
@@ -536,14 +538,14 @@ struct LauncherEntryView: View, Equatable {
     }
 
     private var renderInput: RenderInput {
-        RenderInput(entry: entry, cell: cell, isDragging: isDragging, isFolderTarget: isFolderTarget)
+        RenderInput(entry: entry, cell: cell, isDragging: isDragging, isFolderTarget: isFolderTarget, appName: appName)
     }
 
     var body: some View {
         Group {
             switch entry {
             case .app(let appID):
-                AppIconView(model: model, appID: appID, onLaunch: onLaunch)
+                AppIconView(model: model, appID: appID, name: appName, onLaunch: onLaunch)
             case .folder(let folder):
                 FolderIconView(model: model, folder: folder)
             }
@@ -563,10 +565,11 @@ struct LauncherEntryView: View, Equatable {
 }
 
 struct AppIconView: View {
-    @ObservedObject var model: LaunchModel
+    let model: LaunchModel
     @ObservedObject var settings = AppSettings.shared
 
     let appID: String
+    var name: String?
     var onLaunch: (String) -> Void
 
     @State private var isHovering = false
@@ -603,7 +606,7 @@ struct AppIconView: View {
                         .background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                         .onSubmit { commitRename() }
                 } else {
-                    Text(model.displayName(for: appID))
+                    Text(name ?? model.displayName(for: appID))
                         .font(.system(size: 12))
                         .foregroundStyle(.white)
                         .lineLimit(1)

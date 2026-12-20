@@ -11,6 +11,7 @@ final class PagerState {
 @MainActor
 final class PagerController {
     let state = PagerState()
+    let drag = PageDragMotion()
     private var machine = PagerMachine()
     private weak var container: PageStripContainerView?
     private var displayLink: CADisplayLink?
@@ -110,8 +111,36 @@ final class PagerController {
         applyMachine(time: CACurrentMediaTime())
     }
 
-    func reset() { jump(to: 0) }
-    func stop() { jump(to: machine.targetPage) }
+    func reset() {
+        drag.cancel()
+        jump(to: 0)
+    }
+
+    func stop() {
+        drag.cancel()
+        jump(to: machine.targetPage)
+    }
+
+    func beginDrag(id: String, center: CGPoint, start: CGPoint) {
+        drag.begin(id: id, center: center, start: start, stripX: machine.stripX)
+        if FrameMeter.enabled {
+            FrameMeter.begin(time: CACurrentMediaTime(), mode: "drag", page: state.targetPage)
+        }
+        updateDisplayLink()
+    }
+
+    func trackDrag(at point: CGPoint) {
+        drag.track(point, stripX: machine.stripX)
+    }
+
+    func reflow(from old: [[LaunchEntry]], to new: [[LaunchEntry]], geometry: PageGridGeometry,
+                releasing: Bool = false) {
+        let time = CACurrentMediaTime()
+        drag.reflow(from: old, to: new, geometry: geometry, releasing: releasing, time: time)
+        if releasing, FrameMeter.enabled { FrameMeter.endTracking(time: time) }
+        finishMeasurementsIfIdle(time: time)
+        updateDisplayLink()
+    }
 
     func viewportPoint(fromStrip point: CGPoint) -> CGPoint {
         CGPoint(x: point.x - machine.stripX, y: point.y)
@@ -156,20 +185,21 @@ final class PagerController {
     }
 
     private func finishMeasurementsIfIdle(time: TimeInterval) {
-        guard FrameMeter.enabled, machine.phase == .idle else { return }
+        guard FrameMeter.enabled, machine.phase == .idle, !drag.needsFrames else { return }
         // Finish before restingPage invalidates any SwiftUI observation.
         FrameMeter.finish(time: time, page: machine.restingPage, velocity: releaseVelocity)
     }
 
     private func updateDisplayLink() {
-        guard machine.needsFrames, let container else {
+        guard machine.needsFrames || drag.needsFrames, let container else {
             displayLink?.invalidate()
             displayLink = nil
             return
         }
         guard displayLink == nil else { return }
         let link = container.displayLink(target: displayLinkTarget, selector: #selector(DisplayLinkTarget.fired(_:)))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        let fps = Float(min(container.window?.screen?.maximumFramesPerSecond ?? 120, 120))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: fps, maximum: fps, preferred: fps)
         link.add(to: .main, forMode: .common)
         displayLink = link
     }
@@ -184,6 +214,7 @@ final class PagerController {
         let writesPosition = machine.phase == .snapping || (machine.phase == .tracking && machine.predictEnabled)
         machine.tick(targetTime: targetTimestamp, frameDuration: targetTimestamp - timestamp)
         if writesPosition { container?.setStripX(machine.stripX) }
+        if drag.needsFrames { drag.tick(time: targetTimestamp, stripX: machine.stripX) }
         if FrameMeter.enabled {
             FrameMeter.noteTick(timestamp: timestamp, target: targetTimestamp, now: now, stripX: machine.stripX)
         }

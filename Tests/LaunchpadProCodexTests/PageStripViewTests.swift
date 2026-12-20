@@ -6,139 +6,140 @@ import XCTest
 @testable import LaunchpadProCodex
 
 final class PageStripViewTests: XCTestCase {
-    @MainActor func testDragGridPositionsMatchStripForEveryEntryAndPreview() {
-        let pages: [[LaunchEntry]] = (0..<5).map { page in
-            (0..<12).map { .app("\(page)-\($0)") }
+    private let grid = PageGridGeometry(size: CGSize(width: 400, height: 240),
+        cell: CGSize(width: 64, height: 72), columns: 4, topInset: 24,
+        sidePadding: 40, columnGap: 16, rowGap: 20)
+
+    @MainActor func testGrabOffsetStaysUnderPointerAcrossPageFlip() throws {
+        let pager = PagerController()
+        let container = PageStripContainerView(frame: CGRect(origin: .zero, size: grid.size))
+        pager.attach(container)
+        defer { pager.detach(container) }
+        pager.configure(pageWidth: grid.size.width, pageCount: 4)
+        pager.jump(to: 1)
+        let center = grid.center(page: 1, index: 3)
+        let start = CGPoint(x: center.x - 17, y: center.y + 8)
+        let icon = pager.drag.icon(for: "app:a")
+        pager.beginDrag(id: "app:a", center: center, start: start)
+        XCTAssertEqual(icon.center, center)
+        let pointer = CGPoint(x: 385, y: 91)
+        pager.trackDrag(at: pointer)
+        pager.snap(to: 2, velocity: 0)
+        let time = CACurrentMediaTime()
+        for i in 1...100 {
+            let now = time + Double(i) / 120
+            pager.advanceFrame(timestamp: now, targetTimestamp: now + 1/120, now: now)
+            let visible = pager.viewportPoint(fromStrip: try XCTUnwrap(icon.center))
+            XCTAssertEqual(visible.x, pointer.x + 17, accuracy: 1e-9)
+            XCTAssertEqual(visible.y, pointer.y - 8, accuracy: 1e-9)
         }
-        let entries = pages.enumerated().flatMap { page, items in
-            items.enumerated().map { PlacedEntry(page: page, index: $0.offset, entry: $0.element) }
-        }
-        let draggedID = pages[0][3].id
-        let previews = [pages,
-            PageStripReordering.preview(pages: pages, draggingID: draggedID, target: (2, 5), perPage: 12),
-            PageStripReordering.preview(pages: pages, draggingID: draggedID, target: (5, 0), perPage: 12)]
-        for width: CGFloat in [800, 1512, 1728.5] {
-            let geometry = PageGridGeometry(size: CGSize(width: width, height: 982),
-                cell: CGSize(width: (width - 104 - 5 * 16) / 6, height: 116),
-                columns: 6, topInset: 123.5, sidePadding: 52, columnGap: 16, rowGap: 20)
-            let pager = PagerController()
-            let container = PageStripContainerView(frame: CGRect(origin: .zero, size: geometry.size))
-            pager.attach(container)
-            defer { pager.detach(container) }
-            pager.configure(pageWidth: width, pageCount: 6)
-            for preview in previews {
-                let locations = PageStripReordering.locations(in: preview)
-                let map = locations.mapValues { (page: $0.page, index: $0.index) }
-                for selectedPage in 0..<6 {
-                    pager.jump(to: selectedPage)
-                    for placed in entries {
-                        let strip = geometry.position(for: placed, indexMap: map, draggingID: draggedID)
-                        let outer = PageGridGeometry.viewportPosition(strip, stripOffset: CGFloat(selectedPage) * width)
-                        XCTAssertEqual(outer, pager.viewportPoint(fromStrip: strip))
-                        let location = placed.id == draggedID ? (placed.page, placed.index) : map[placed.id]!
-                        // Independent cf82acc formula, including cell center and viewport origin.
-                        XCTAssertEqual(outer.x, CGFloat(location.0 - selectedPage) * width + 52
-                            + CGFloat(location.1 % 6) * (geometry.cell.width + 16) + geometry.cell.width / 2,
-                            accuracy: 1e-9)
-                        XCTAssertEqual(outer.y, 123.5 + CGFloat(location.1 / 6) * 136 + 58, accuracy: 1e-9)
-                    }
-                }
-                // A drag may take over halfway through an AppKit swipe/snap.
-                pager.jump(to: 2)
-                pager.handleScroll(dx: -137.25, dy: 0, phase: .began, time: 10)
-                let capturedOffset = pager.stripPoint(fromViewport: .zero).x
-                for placed in entries {
-                    let position = geometry.position(for: placed, indexMap: map, draggingID: draggedID)
-                    XCTAssertEqual(PageGridGeometry.viewportPosition(position, stripOffset: capturedOffset),
-                                   pager.viewportPoint(fromStrip: position))
-                }
-                pager.stop()
-            }
-        }
+        XCTAssertEqual(pager.state.restingPage, 2)
+        pager.stop()
+        XCTAssertNil(icon.center)
+        XCTAssertFalse(icon.inFront)
+        XCTAssertFalse(pager.drag.needsFrames)
     }
 
-    @MainActor func testDragGridAndStripRenderIdenticalPixelsAtHandoff() throws {
-        let geometry = PageGridGeometry(size: CGSize(width: 400, height: 240),
-            cell: CGSize(width: 64, height: 72), columns: 4, topInset: 24,
-            sidePadding: 40, columnGap: 16, rowGap: 20)
-        let entries = (0..<3).flatMap { page in
-            (0..<8).map { PlacedEntry(page: page, index: $0, entry: .app("\(page)-\($0)")) }
+    @MainActor func testNeighborSlidesAndCanReverseWithoutJumping() throws {
+        let drag = PageDragMotion()
+        let pages: [[LaunchEntry]] = [[.app("a"), .app("b"), .app("c")]]
+        let preview: [[LaunchEntry]] = [[.app("b"), .app("a"), .app("c")]]
+        let a = grid.center(page: 0, index: 0)
+        let b = grid.center(page: 0, index: 1)
+        let neighbor = drag.icon(for: "app:b")
+        let untouched = drag.icon(for: "app:c")
+        drag.begin(id: "app:a", center: a, start: a, stripX: 0)
+        drag.reflow(from: pages, to: preview, geometry: grid, time: 10)
+        XCTAssertEqual(neighbor.center, b)
+        for i in 1...8 {
+            let time = 10 + Double(i) / 120
+            drag.track(CGPoint(x: 125+i, y: 60), stripX: 0)
+            let previous = try XCTUnwrap(neighbor.center)
+            drag.tick(time: time, stripX: 0)
+            let current = try XCTUnwrap(neighbor.center)
+            XCTAssertLessThan(current.x, previous.x)
+            XCTAssertGreaterThan(current.x, a.x)
+            XCTAssertEqual(current.y, b.y)
+            XCTAssertNil(untouched.center)
         }
-        let positions = Dictionary(uniqueKeysWithValues: entries.map {
-            ($0.id, geometry.position(for: $0, indexMap: [:], draggingID: nil))
-        })
-        func tile(_ entry: PlacedEntry) -> some View {
-            VStack(spacing: 4) {
-                Color.red.frame(width: 24, height: 24)
-                Color.blue.frame(width: 40, height: 8)
-            }
-        }
-        func pixels<V: View>(_ view: V) throws -> Data {
-            let renderer = ImageRenderer(content: view.frame(width: 400, height: 240).clipped())
-            renderer.scale = 2
-            return try XCTUnwrap(try XCTUnwrap(renderer.cgImage).dataProvider?.data) as Data
-        }
-        for offset: CGFloat in [0, 400, 800, 537.25] {
-            let outer = PageDragGrid(entries: entries, positions: positions, geometry: geometry,
-                                     stripOffset: offset, hiddenID: nil, entryContent: tile)
-            // AppKit bounds translation is equivalent to moving the whole strip by -offset.
-            let strip = ZStack(alignment: .topLeading) {
-                ForEach(entries) { placed in
-                    tile(placed).frame(width: geometry.cell.width, height: geometry.cell.height)
-                        .position(positions[placed.id]!)
-                }
-            }
-            .frame(width: 400, height: 240, alignment: .topLeading)
-            .offset(x: -offset)
-            XCTAssertEqual(try pixels(outer), try pixels(strip), "Offset \(offset)")
-        }
+        let midway = try XCTUnwrap(neighbor.center)
+        let reverse = 10 + 8.0 / 120
+        drag.reflow(from: preview, to: pages, geometry: grid, time: reverse)
+        XCTAssertEqual(neighbor.center, midway)
+        drag.tick(time: reverse + 0.001, stripX: 0)
+        XCTAssertLessThan(try XCTUnwrap(neighbor.center).x, midway.x, "Retain velocity on reversal")
+        drag.tick(time: reverse + 0.12, stripX: 0)
+        XCTAssertGreaterThan(try XCTUnwrap(neighbor.center).x, midway.x)
+        drag.tick(time: reverse + 1, stripX: 0)
+        XCTAssertNil(neighbor.center)
     }
 
-    @MainActor func testHidingStripRetainsGestureOwnerAndAppKitHitRouting() throws {
-        let state = DragVisibilityProbeState()
-        let parent = FlippedTestView(frame: CGRect(x: 0, y: 0, width: 400, height: 240))
-        let container = PageStripContainerView(frame: parent.bounds)
-        let host = NSHostingView(rootView: DragVisibilityProbe(state: state))
-        host.sizingOptions = []
-        host.safeAreaRegions = []
-        host.frame = parent.bounds
-        parent.addSubview(container)
-        container.addSubview(host)
-        host.layoutSubtreeIfNeeded()
-        XCTAssertEqual(state.appearances, 1)
-        let owner = try XCTUnwrap(state.owner)
-        for hidden in [true, false, true, false] {
-            var transaction = Transaction(animation: nil)
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { state.hidden = hidden }
-            host.layoutSubtreeIfNeeded()
-            XCTAssertTrue(state.owner === owner)
-            XCTAssertTrue(owner.isDescendant(of: host))
-            XCTAssertEqual(state.appearances, 1)
-            XCTAssertEqual(state.disappearances, 0)
-            XCTAssertFalse(host.isHidden)
-            XCTAssertEqual(host.alphaValue, 1)
-            XCTAssertTrue(container.hitTestingEnabled)
-            XCTAssertNotNil(container.hitTest(CGPoint(x: 120, y: 80)))
-        }
+    @MainActor func testLandingUsesLastPointerAndRegrabUsesCurrentPresentation() throws {
+        let drag = PageDragMotion()
+        let layout: [[LaunchEntry]] = [[.app("a")]]
+        let icon = drag.icon(for: "app:a")
+        let center = grid.center(page: 0, index: 0)
+        let pointer = CGPoint(x: center.x + 28, y: center.y - 12)
+        drag.begin(id: "app:a", center: center, start: center, stripX: 0)
+        drag.track(pointer, stripX: 0)
+        drag.reflow(from: layout, to: layout, geometry: grid, releasing: true, time: 1)
+        XCTAssertEqual(icon.center, pointer)
+        XCTAssertFalse(icon.lifted)
+        XCTAssertTrue(icon.inFront)
+        drag.tick(time: 1.05, stripX: 0)
+        let current = try XCTUnwrap(icon.center)
+        XCTAssertGreaterThan(current.x, center.x)
+        XCTAssertLessThan(current.x, pointer.x)
+        drag.begin(id: "app:a", center: center, start: current, stripX: 0)
+        drag.tick(time: 2, stripX: 0)
+        XCTAssertEqual(icon.center, current)
+        drag.reflow(from: layout, to: layout, geometry: grid, releasing: true, time: 2)
+        drag.tick(time: 3, stripX: 0)
+        XCTAssertNil(icon.center)
+        XCTAssertFalse(icon.inFront)
+        XCTAssertFalse(drag.needsFrames)
     }
 
-    func testDropWaitsForBothReflowAndPageAnimationBeforeReturningToStrip() {
-        for pageFinishesFirst in [true, false] {
-            var presentation = PageDragPresentation(page: 2, stripOffset: 3024)
-            presentation.pageAnimationID = UUID()
-            XCTAssertFalse(presentation.canReturnToStrip)
-            presentation.isSettling = true
-            if pageFinishesFirst {
-                presentation.pageAnimationID = nil
-            } else {
-                presentation.dropAnimationFinished = true
-            }
-            XCTAssertFalse(presentation.canReturnToStrip)
-            presentation.pageAnimationID = nil
-            presentation.dropAnimationFinished = true
-            XCTAssertTrue(presentation.canReturnToStrip)
+    @MainActor func testFolderApproachKeepsTargetUntilPointerPauses() {
+        let drag = PageDragMotion()
+        let center = grid.center(page: 0, index: 0)
+        let target = drag.icon(for: "app:b")
+        drag.begin(id: "app:a", center: center, start: center, stripX: 0)
+        var gaps = 0
+        drag.openGapOnPause(at: 1) { gaps += 1 }
+        drag.track(grid.center(page: 0, index: 1), stripX: 0)
+        drag.folderTargetID = "app:b"
+        drag.tick(time: 1.1, stripX: 0)
+        XCTAssertTrue(target.isFolderTarget)
+        XCTAssertEqual(gaps, 0)
+        drag.folderTargetID = nil
+        drag.track(CGPoint(x: 124, y: 60), stripX: 0)
+        drag.openGapOnPause(at: 2) { gaps += 1 }
+        drag.tick(time: 2.1, stripX: 0)
+        drag.tick(time: 2.2, stripX: 0)
+        XCTAssertEqual(gaps, 1)
+        drag.openGapOnPause(at: 3) { gaps += 1 }
+        drag.cancel()
+        drag.tick(time: 4, stripX: 0)
+        XCTAssertEqual(gaps, 1)
+        XCTAssertFalse(target.isFolderTarget)
+    }
+
+    func testInsertionKeepsGapStableNearHorizontalAndVerticalBoundaries() {
+        let a = grid.center(page: 0, index: 0)
+        func slot(_ x: CGFloat, _ y: CGFloat, previous: Int?) -> Int {
+            grid.insertionIndex(at: CGPoint(x: a.x + x, y: a.y + y), count: 6, rows: 2, previous: previous)
         }
+        XCTAssertEqual(slot(10, 0, previous: 0), 0)
+        XCTAssertEqual(slot(42, 0, previous: 0), 0)
+        XCTAssertEqual(slot(48, 0, previous: 0), 1)
+        XCTAssertEqual(slot(38, 0, previous: 1), 1)
+        XCTAssertEqual(slot(31, 0, previous: 1), 0)
+        XCTAssertEqual(slot(0, 48, previous: 0), 0)
+        XCTAssertEqual(slot(0, 54, previous: 0), 4)
+        XCTAssertEqual(slot(0, 42, previous: 4), 4)
+        XCTAssertEqual(slot(0, 32, previous: 4), 0)
+        XCTAssertEqual(slot(800, 800, previous: nil), 6)
     }
 
     func testPreviewMovesOnlyContiguousRangeOnSamePage() {
@@ -154,13 +155,10 @@ final class PageStripViewTests: XCTestCase {
                         pages: pages, draggingID: id, target: (page, target), perPage: 8
                     )
                     let after = PageStripReordering.locations(in: preview)
-                    var reorder = PageStripReorder()
-                    reorder.record(from: pages, to: preview)
                     for (entryID, location) in before {
                         let affected = source != target && location.page == page
                             && (min(source, target)...max(source, target)).contains(location.index)
                         XCTAssertEqual(after[entryID] != location, affected, "\(page):\(source)→\(target) \(entryID)")
-                        XCTAssertEqual(reorder.token(for: entryID) != 0, affected)
                     }
                     XCTAssertEqual(preview[page][target].id, id)
                     XCTAssertEqual(preview.flatMap { $0 }.count, 24)
@@ -185,31 +183,6 @@ final class PageStripViewTests: XCTestCase {
         XCTAssertEqual(PageStripReordering.preview(pages: pages, draggingID: "missing", target: (1, 0), perPage: 4), pages)
     }
 
-    func testReorderTokensTrackOnlyMovedEntriesReleaseAndMerge() {
-        let original: [[LaunchEntry]] = [[.app("a"), .app("b"), .app("c"), .app("d")]]
-        let preview: [[LaunchEntry]] = [[.app("b"), .app("a"), .app("c"), .app("d")]]
-        var reorder = PageStripReorder()
-        reorder.record(from: original, to: preview)
-        let a = reorder.token(for: "app:a")
-        let b = reorder.token(for: "app:b")
-        XCTAssertGreaterThan(a, 0)
-        XCTAssertGreaterThan(b, 0)
-        XCTAssertEqual(reorder.token(for: "app:c"), 0)
-        reorder.record(from: preview, to: preview, releasedID: "app:a")
-        XCTAssertGreaterThan(reorder.token(for: "app:a"), a)
-        XCTAssertEqual(reorder.token(for: "app:b"), b)
-        let merged: [[LaunchEntry]] = [[.folder(FolderRecord(id: "f", name: "Tools", appIDs: ["a", "b"])), .app("c"), .app("d")]]
-        reorder.record(from: preview, to: merged)
-        XCTAssertGreaterThan(reorder.token(for: "app:c"), 0)
-        XCTAssertGreaterThan(reorder.token(for: "app:d"), 0)
-        XCTAssertEqual(reorder.token(for: "folder:f"), 0, "New identities must appear without sliding in")
-        let token = reorder.token(for: "app:c")
-        let renamed: [[LaunchEntry]] = [[.folder(FolderRecord(id: "f", name: "Renamed", appIDs: ["b", "a"])), .app("c"), .app("d")]]
-        reorder.record(from: merged, to: renamed)
-        XCTAssertEqual(reorder.token(for: "app:c"), token)
-        XCTAssertEqual(reorder.token(for: "folder:f"), 0)
-    }
-
     @MainActor func testEquatableIncludesEntryMetadataAndEveryVisualInput() {
         let cell = CGSize(width: 100, height: 120)
         func input(_ entry: LaunchEntry, cell: CGSize = CGSize(width: 100, height: 120),
@@ -218,6 +191,9 @@ final class PageStripViewTests: XCTestCase {
         }
         XCTAssertEqual(input(.app("a")), input(.app("a")))
         XCTAssertNotEqual(input(.app("a")), input(.app("b")))
+        var renamed = input(.app("a"))
+        renamed.appName = "Renamed"
+        XCTAssertNotEqual(input(.app("a")), renamed)
         XCTAssertNotEqual(input(.app("a")), input(.app("a"), cell: CGSize(width: cell.width + 1, height: cell.height)))
         XCTAssertNotEqual(input(.app("a")), input(.app("a"), dragging: true))
         XCTAssertNotEqual(input(.app("a")), input(.app("a"), target: true))
@@ -229,67 +205,10 @@ final class PageStripViewTests: XCTestCase {
         }
     }
 
-    @MainActor func testCoalescedDragPointUpdateKeepsReorderAnimation() {
-        var observed: [Animation?] = []
-        func probe(_ token: UInt64, _ position: CGFloat) -> LayoutAnimationProbe {
-            LayoutAnimationProbe(token: token, position: position, record: { observed.append($0.animation) })
-        }
-        let host = NSHostingView(rootView: probe(0, 20))
-        host.frame = CGRect(x: 0, y: 0, width: 400, height: 100)
-        host.layoutSubtreeIfNeeded()
-        XCTAssertTrue(observed.allSatisfy { $0 == nil })
-        observed.removeAll()
-        withAnimation(PageStripReorderAnimation.flow) { host.rootView = probe(1, 100) }
-        // The next pointer update has no outer animation and arrives before layout.
-        host.rootView = probe(1, 100)
-        host.layoutSubtreeIfNeeded()
-        XCTAssertTrue(observed.contains { $0 == PageStripReorderAnimation.flow })
-        for token in UInt64(2)...4 { // Release, merge, then another preview.
-            observed.removeAll()
-            host.rootView = probe(token, CGFloat(token) * 60)
-            host.layoutSubtreeIfNeeded()
-            XCTAssertTrue(observed.contains { $0 == PageStripReorderAnimation.flow })
-        }
-    }
-
-    @MainActor func testUnchangedTokenAndDisabledAnimationsStayImmediate() {
-        for disabled in [false, true] {
-            var observed: [Animation?] = []
-            let host = NSHostingView(rootView: LayoutAnimationProbe(token: 0, position: 20,
-                record: { observed.append($0.animation) }))
-            host.frame = CGRect(x: 0, y: 0, width: 400, height: 100)
-            host.layoutSubtreeIfNeeded()
-            observed.removeAll()
-            host.rootView = LayoutAnimationProbe(token: disabled ? 1 : 0, position: 100,
-                disabled: disabled, inheritedAnimation: .linear(duration: 1),
-                record: { observed.append($0.animation) })
-            host.layoutSubtreeIfNeeded()
-            XCTAssertFalse(observed.isEmpty)
-            XCTAssertTrue(observed.allSatisfy { $0 == nil })
-        }
-    }
-
-    @MainActor func testWindowChangesDoNotAnimateEvenWithPriorReorderTokens() {
-        let pages: [[LaunchEntry]] = (0..<8).map { [.app("\($0)")] }
-        let entries = pages.enumerated().map { PlacedEntry(page: $0.offset, index: 0, entry: $0.element[0]) }
-        var observed: [Animation?] = []
-        func probe(_ page: Int) -> WindowAnimationProbe {
-            WindowAnimationProbe(entries: PageStripWindow.entries(from: entries, activeLocations: [:],
-                restingPage: page, draggingID: nil), record: { observed.append($0.animation) })
-        }
-        let host = NSHostingView(rootView: probe(0))
-        host.frame = CGRect(x: 0, y: 0, width: 400, height: 100)
-        host.layoutSubtreeIfNeeded()
-        for page in [1, 3, 7, 0] {
-            observed.removeAll()
-            withAnimation(.linear(duration: 1)) { host.rootView = probe(page) }
-            host.layoutSubtreeIfNeeded()
-            XCTAssertTrue(observed.allSatisfy { $0 == nil }, "Window update must not replay reorder animation")
-        }
-    }
-
-    @MainActor func testDraggedStripEntryHasNoVisibleIconOrLabel() throws {
-        func rendered(hidden: Bool, x: CGFloat) throws -> NSBitmapImageRep {
+    @MainActor func testMovingTileRendersIconAndLabelTogetherOnlyAtNewLocation() throws {
+        func rendered(_ x: CGFloat?) throws -> NSBitmapImageRep {
+            let icon = PageIconMotion()
+            icon.center = x.map { CGPoint(x: $0, y: 40) }
             let view = ZStack(alignment: .topLeading) {
                 Color.white
                 VStack(spacing: 4) {
@@ -297,8 +216,7 @@ final class PageStripViewTests: XCTestCase {
                     Color(red: 0, green: 0, blue: 1).frame(width: 40, height: 8)
                 }
                 .frame(width: 50, height: 50)
-                .modifier(PageStripEntryPlacement(position: CGPoint(x: x, y: 40),
-                    reorderToken: 1, isDragging: hidden))
+                .modifier(PageStripEntryPlacement(position: CGPoint(x: 35, y: 40), motion: icon))
             }.frame(width: 140, height: 80)
             let renderer = ImageRenderer(content: view)
             renderer.scale = 1
@@ -319,13 +237,12 @@ final class PageStripViewTests: XCTestCase {
                 $0.union(CGRect(origin: $1, size: CGSize(width: 1, height: 1)))
             }
         }
-        let visible = try rendered(hidden: false, x: 35)
-        let dragged = try rendered(hidden: true, x: 35)
-        let moved = try rendered(hidden: false, x: 95)
+        let visible = try rendered(nil)
+        let moved = try rendered(95)
         for red in [true, false] {
             let originalBounds = try XCTUnwrap(coloredBounds(visible, red: red))
-            XCTAssertNil(coloredBounds(dragged, red: red))
             let movedBounds = try XCTUnwrap(coloredBounds(moved, red: red))
+            XCTAssertEqual(movedBounds.size, originalBounds.size)
             XCTAssertEqual(movedBounds.minX - originalBounds.minX, 60)
             XCTAssertEqual(movedBounds.minY, originalBounds.minY)
         }
@@ -354,8 +271,9 @@ final class PageStripViewTests: XCTestCase {
             PlacedEntry(page: 5, index: 2, entry: .app("moved-in")),
             PlacedEntry(page: 6, index: 0, entry: .app("outside"))
         ]
-        let active: [String: (page: Int, index: Int)] = [
-            "app:moved-out": (5, 0), "app:moved-in": (2, 0), "app:outside": (7, 0)
+        let active: [String: PageStripReordering.Location] = [
+            "app:moved-out": .init(page: 5, index: 0), "app:moved-in": .init(page: 2, index: 0),
+            "app:outside": .init(page: 7, index: 0)
         ]
         let visible = PageStripWindow.entries(from: entries, activeLocations: active,
                                               restingPage: 0, draggingID: nil)
@@ -366,7 +284,7 @@ final class PageStripViewTests: XCTestCase {
 
     func testDraggedEntrySurvivesWindowChangesEvenOutsidePreviewWindow() {
         let entries = (0..<10).map { PlacedEntry(page: $0, index: 0, entry: .app("\($0)")) }
-        let active: [String: (page: Int, index: Int)] = ["app:0": (1, 0)]
+        let active: [String: PageStripReordering.Location] = ["app:0": .init(page: 1, index: 0)]
         for restingPage in [0, 3, 6, 9] {
             let visible = PageStripWindow.entries(from: entries, activeLocations: active,
                                                   restingPage: restingPage, draggingID: "app:0")
@@ -684,77 +602,6 @@ final class PageStripViewTests: XCTestCase {
 }
 
 @MainActor
-private final class DragVisibilityProbeState: ObservableObject {
-    @Published var hidden = false
-    var appearances = 0
-    var disappearances = 0
-    weak var owner: NSView?
-}
-
-private struct DragVisibilityProbe: View {
-    @ObservedObject var state: DragVisibilityProbeState
-
-    var body: some View {
-        ZStack {
-            Color.clear.contentShape(Rectangle()).onTapGesture {}
-            GestureOwnerProbe(state: state)
-                .frame(width: 100, height: 100)
-                .highPriorityGesture(DragGesture(minimumDistance: 8).onChanged { _ in }.onEnded { _ in })
-                .onAppear { state.appearances += 1 }
-                .onDisappear { state.disappearances += 1 }
-        }
-        .modifier(PageStripDragVisibility(hidden: state.hidden))
-    }
-}
-
-private struct GestureOwnerProbe: NSViewRepresentable {
-    let state: DragVisibilityProbeState
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        state.owner = view
-        return view
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {}
-}
-
-private struct LayoutAnimationProbe: View {
-    let token: UInt64
-    let position: CGFloat
-    var disabled = false
-    var inheritedAnimation: Animation?
-    var record: (Transaction) -> Void
-
-    var body: some View {
-        Color.clear
-            .frame(width: 20, height: 20)
-            .position(x: position, y: 20)
-            .transaction { record($0) }
-            .modifier(PageStripReorderAnimation(reorderToken: token, animationsDisabled: disabled))
-            .transaction { $0.animation = inheritedAnimation }
-    }
-}
-
-private struct WindowAnimationProbe: View {
-    let entries: [PlacedEntry]
-    var record: (Transaction) -> Void
-
-    var body: some View {
-        ZStack {
-            ForEach(entries) { entry in
-                Color.clear
-                    .frame(width: 20, height: 20)
-                    .position(x: CGFloat(entry.page * 40), y: 20)
-                    .transaction { record($0) }
-                    .modifier(PageStripReorderAnimation(reorderToken: 42))
-                    .transition(.identity)
-            }
-        }
-    }
-}
-
-@MainActor
 private final class FlippedTestView: NSView {
     override var isFlipped: Bool { true }
 }
@@ -827,7 +674,7 @@ private struct PagingStripProbe: View {
                 }
                 .frame(width: 100, height: 100)
                 .modifier(PageStripEntryPlacement(position: CGPoint(x: CGFloat(entry.page * 1500 + 100), y: 100),
-                                                   reorderToken: 42))
+                                                   motion: PageIconMotion()))
             }
         }
         .frame(width: 12000, height: 800, alignment: .topLeading)

@@ -17,41 +17,38 @@ struct PageGridGeometry {
     let columnGap: CGFloat
     let rowGap: CGFloat
 
-    func center(page: Int, index: Int, selectedPage: Int = 0) -> CGPoint {
+    func center(page: Int, index: Int) -> CGPoint {
         let row = index / columns
         let column = index % columns
-        let pageOffset = CGFloat(page - selectedPage) * size.width
+        let pageOffset = CGFloat(page) * size.width
         return CGPoint(
             x: pageOffset + sidePadding + CGFloat(column) * (cell.width + columnGap) + cell.width / 2,
             y: topInset + CGFloat(row) * (cell.height + rowGap) + cell.height / 2
         )
     }
 
-    func position(for placed: PlacedEntry, indexMap: [String: (page: Int, index: Int)],
-                  draggingID: String?) -> CGPoint {
-        if placed.id != draggingID, let location = indexMap[placed.id] {
+    func position(for placed: PlacedEntry, indexMap: [String: PageStripReordering.Location]) -> CGPoint {
+        if let location = indexMap[placed.id] {
             return center(page: location.page, index: location.index)
         }
         return center(page: placed.page, index: placed.index)
     }
 
-    static func viewportPosition(_ position: CGPoint, stripOffset: CGFloat) -> CGPoint {
-        CGPoint(x: position.x - stripOffset, y: position.y)
-    }
-}
-
-struct PageDragPresentation {
-    let id = UUID()
-    var page: Int
-    var stripOffset: CGFloat
-    var landingEntry: LaunchEntry?
-    var landingPoint: CGPoint?
-    var pageAnimationID: UUID?
-    var isSettling = false
-    var dropAnimationFinished = false
-
-    var canReturnToStrip: Bool {
-        isSettling && dropAnimationFinished && pageAnimationID == nil
+    /// A slot is centered on its icon. Keep the current gap open through
+    /// small reversals near a boundary, including the gap between two rows.
+    func insertionIndex(at point: CGPoint, count: Int, rows: Int, previous: Int?) -> Int {
+        let dx = cell.width + columnGap
+        let dy = cell.height + rowGap
+        let first = center(page: 0, index: 0)
+        let row = min(max(Int(((point.y - first.y) / dy).rounded()), 0), rows - 1)
+        let column = min(max(Int(((point.x - first.x) / dx).rounded()), 0), columns - 1)
+        if let previous {
+            let current = center(page: 0, index: previous)
+            if abs(point.x - current.x) <= dx * 0.56 && abs(point.y - current.y) <= dy * 0.56 {
+                return previous
+            }
+        }
+        return min(row * columns + column, count)
     }
 }
 
@@ -63,6 +60,7 @@ enum PageStripReordering {
 
     static func locations(in pages: [[LaunchEntry]]) -> [String: Location] {
         var result: [String: Location] = [:]
+        result.reserveCapacity(pages.reduce(0) { $0 + $1.count })
         for (page, entries) in pages.enumerated() {
             for (index, entry) in entries.enumerated() {
                 result[entry.id] = Location(page: page, index: index)
@@ -124,12 +122,9 @@ struct PagedLauncherView: View {
 
     @State private var pages: [[LaunchEntry]] = []
     @State private var previewPages: [[LaunchEntry]]?
-    @State private var reorder = PageStripReorder()
-    @State private var draggingID: String?
-    @State private var dragPoint: CGPoint = .zero
-    @State private var dragPresentation: PageDragPresentation?
-    @State private var folderTargetID: String?
-    @State private var lastPreviewKey: String?
+    @State private var dragSource: PlacedEntry?
+    private var draggingID: String? { dragSource?.id }
+    @State private var lastPreview: PageStripReordering.Location?
     @State private var lastEdgeFlip = Date.distantPast
 
     @State private var presentedFolderID: String?
@@ -149,8 +144,6 @@ struct PagedLauncherView: View {
     private let columnGap: CGFloat = 16
     private let rowGap: CGFloat = 20
     private let canvasSpace = "paged-launcher"
-    private let flow = Animation.spring(response: 0.24, dampingFraction: 0.80)
-    private let dragPageSpring = Animation.spring(response: 0.32, dampingFraction: 0.84)
     private let folderOpenAnimation = Animation.interpolatingSpring(mass: 0.82, stiffness: 250, damping: 28, initialVelocity: 0.14)
     private let folderCloseAnimation = Animation.interpolatingSpring(mass: 0.90, stiffness: 330, damping: 34, initialVelocity: 0)
 
@@ -169,16 +162,14 @@ struct PagedLauncherView: View {
                          columns: columns, topInset: topInset, sidePadding: sidePadding,
                          columnGap: columnGap, rowGap: rowGap)
     }
-    private var floatingEntry: LaunchEntry? {
-        if let draggingID { return entry(with: draggingID, in: pages) }
-        return dragPresentation?.landingEntry
-    }
     private var pageCount: Int { max(1, activePages.count) }
     private var navigablePageCount: Int {
         max(pageCount, pages.count + (draggingID == nil ? 0 : 1), 1)
     }
+    // Reserve the edge-drop page without resizing the hosting view on pickup.
+    private var stripPageCount: Int { max(pageCount, pages.count + 1) }
     private var clampedPage: Int {
-        min(max(dragPresentation?.page ?? pager.state.targetPage, 0), navigablePageCount - 1)
+        min(max(pager.state.targetPage, 0), navigablePageCount - 1)
     }
 
     private var placedEntries: [PlacedEntry] {
@@ -191,15 +182,16 @@ struct PagedLauncherView: View {
 
     var body: some View {
         let _ = FrameMeter.noteBody(.paged)
-        let indexMap = indexMap(for: activePages)
+        let grid = gridGeometry
+        let indexMap = PageStripReordering.locations(in: activePages)
         let entries = PageStripWindow.entries(
             from: placedEntries,
             activeLocations: indexMap,
             restingPage: pager.state.restingPage,
-            draggingID: draggingID ?? dragPresentation?.landingEntry?.id
+            draggingID: draggingID
         )
         let positions = Dictionary(uniqueKeysWithValues: entries.map {
-            ($0.id, position(for: $0, indexMap: indexMap))
+            ($0.id, grid.position(for: $0, indexMap: indexMap))
         })
         let folderProgress = effectiveFolderReveal
 
@@ -207,9 +199,8 @@ struct PagedLauncherView: View {
             PageStripRepresentable(
                 pager: pager,
                 size: size,
-                pageCount: navigablePageCount,
-                hitTestingEnabled: model.openFolderID == nil && presentedFolderID == nil
-                    && dragPresentation?.isSettling != true,
+                pageCount: stripPageCount,
+                hitTestingEnabled: model.openFolderID == nil && presentedFolderID == nil,
                 excludedRects: [
                     CGRect(x: 0, y: 0, width: size.width, height: max(0, topInset - 4)),
                     CGRect(x: 0, y: size.height - 32, width: size.width, height: 32)
@@ -217,69 +208,27 @@ struct PagedLauncherView: View {
                 content: PageStripContent(
                     model: model,
                     entries: entries,
+                    appNames: Dictionary(uniqueKeysWithValues: entries.compactMap { placed in
+                        placed.entry.appID.map { (placed.id, model.displayName(for: $0)) }
+                    }),
                     positions: positions,
-                    reorder: reorder,
-                    size: CGSize(width: CGFloat(navigablePageCount) * size.width, height: size.height),
-                    geometry: gridGeometry,
-                    draggingID: draggingID,
-                    folderTargetID: folderTargetID,
+                    drag: pager.drag,
+                    size: CGSize(width: CGFloat(stripPageCount) * size.width, height: size.height),
+                    geometry: grid,
                     dragEnabled: model.openFolderID == nil && presentedFolderID == nil,
                     folderProgress: folderProgress,
-                    hiddenForDrag: dragPresentation != nil,
                     onLaunch: onLaunch,
                     onDismiss: onDismiss,
-                    onDragChanged: { entry, stripPoint in
+                    onDragChanged: { entry, start, stripPoint in
                         let point = pager.viewportPoint(fromStrip: stripPoint)
-                        if draggingID == nil {
-                            beginDrag(entry, at: point)
-                        } else {
-                            dragPoint = point
-                            updateDrag(at: point)
-                        }
+                        if draggingID == nil { beginDrag(entry, start: start) }
+                        updateDrag(at: point)
                     },
                     onDragEnded: { finishDrag(at: pager.viewportPoint(fromStrip: $0)) }
                 )
             )
             .frame(width: size.width, height: size.height)
             .zIndex(0)
-
-            if let presentation = dragPresentation {
-                PageDragGrid(entries: entries, positions: positions, geometry: gridGeometry,
-                             stripOffset: presentation.stripOffset,
-                             hiddenID: draggingID ?? presentation.landingEntry?.id) { placed in
-                    LauncherEntryView(model: model, entry: placed.entry, cell: gridGeometry.cell,
-                                      isDragging: false, isFolderTarget: placed.id == folderTargetID,
-                                      onLaunch: onLaunch)
-                        .equatable()
-                }
-                .zIndex(1)
-                .transition(.identity)
-                .onAppear {
-                    // Let the aligned first frame mount before starting any reflow.
-                    DispatchQueue.main.async {
-                        guard dragPresentation?.id == presentation.id, draggingID != nil else { return }
-                        animateDragPage(to: clampedPage)
-                        updateDrag(at: dragPoint)
-                    }
-                }
-            }
-
-            if let dragged = floatingEntry {
-                floatingEntryView(dragged, isDragging: draggingID != nil)
-                    .frame(width: cellWidth, height: cellHeight)
-                    .position(dragPresentation?.landingPoint ?? dragPoint)
-                    .transaction {
-                        if draggingID != nil {
-                            $0.animation = nil
-                            $0.disablesAnimations = true
-                        }
-                    }
-                    .transition(.identity)
-                    .zIndex(100)
-                    .allowsHitTesting(false)
-                    .blur(radius: 18 * folderProgress)
-                    .opacity(Double(1 - 0.65 * folderProgress))
-            }
 
             if navigablePageCount > 1 {
                 PageDotsView(state: pager.state, pageCount: pageCount, navigablePageCount: navigablePageCount,
@@ -307,7 +256,7 @@ struct PagedLauncherView: View {
             updatePagerLock()
         }
         .onChange(of: model.displayEntries) { _, _ in
-            guard dragPresentation == nil else { return }
+            guard draggingID == nil else { return }
             pages = buildPages()
             previewPages = nil
             configurePager()
@@ -323,7 +272,6 @@ struct PagedLauncherView: View {
         .onChange(of: size) { _, _ in configurePager() }
         .onChange(of: navigablePageCount) { _, _ in configurePager() }
         .onChange(of: draggingID) { _, _ in updatePagerLock() }
-        .onChange(of: dragPresentation != nil) { _, _ in updatePagerLock() }
         .onChange(of: presentedFolderID) { _, _ in updatePagerLock() }
         .onChange(of: model.openFolderID) { _, newValue in
             if let newValue {
@@ -341,201 +289,88 @@ struct PagedLauncherView: View {
     }
 
     private func updatePagerLock() {
-        pager.isLocked = dragPresentation != nil || draggingID != nil
+        pager.isLocked = draggingID != nil
             || presentedFolderID != nil || model.openFolderID != nil
     }
 
-    private func floatingEntryView(_ entry: LaunchEntry, isDragging: Bool) -> some View {
-        LauncherEntryView(
-            model: model,
-            entry: entry,
-            cell: CGSize(width: cellWidth, height: cellHeight),
-            isDragging: false,
-            isFolderTarget: false,
-            onLaunch: { _ in }
-        )
-        .scaleEffect(isDragging ? 1.13 : 1)
-        .shadow(color: .black.opacity(isDragging ? 0.42 : 0), radius: isDragging ? 16 : 0,
-                y: isDragging ? 8 : 0)
+    private func beginDrag(_ entry: LaunchEntry, start: CGPoint) {
+        guard model.openFolderID == nil, presentedFolderID == nil,
+              let location = locate(entry.id, in: pages) else { return }
+        let center = gridGeometry.center(page: location.page, index: location.index)
+        pager.beginDrag(id: entry.id, center: center, start: start)
+        dragSource = PlacedEntry(page: location.page, index: location.index, entry: entry)
+        lastPreview = .init(page: location.page, index: location.index)
+        lastEdgeFlip = .distantPast
+        configurePager()
+        updatePagerLock()
     }
 
-    private func beginDrag(_ entry: LaunchEntry, at point: CGPoint) {
-        guard model.openFolderID == nil, presentedFolderID == nil, dragPresentation == nil else { return }
-        let page = clampedPage
-        // Read displayed geometry only at handoff, never in body or on paging frames.
-        let stripOffset = pager.stripPoint(fromViewport: .zero).x
-        withoutAnimation {
-            pages = buildPages()
-            previewPages = nil
-            draggingID = entry.id
-            dragPoint = point
-            dragPresentation = PageDragPresentation(page: page, stripOffset: stripOffset)
-            configurePager()
-            updatePagerLock()
-            // The hidden gesture host can rest at the destination while SwiftUI draws the move.
-            pager.jump(to: page)
-        }
-    }
-
-    private func updateDrag(at point: CGPoint) {
-        guard let draggingID else { return }
-
-        let edgeMargin: CGFloat = 54
-        if point.x < edgeMargin {
-            flipPage(direction: -1)
-        } else if point.x > size.width - edgeMargin {
-            flipPage(direction: 1)
-        }
-
-        if let target = mergeTarget(at: point, excluding: draggingID),
-           canMerge(draggingID: draggingID, target: target) {
-            if folderTargetID != target.id {
-                folderTargetID = target.id
-                lastPreviewKey = nil
+    private func updateDrag(at point: CGPoint, releasing: Bool = false) {
+        guard let dragSource else { return }
+        let previousPoint = pager.drag.pointer
+        pager.trackDrag(at: point)
+        if !releasing {
+            let edgeMargin: CGFloat = 54
+            if point.x < edgeMargin {
+                flipPage(direction: -1)
+            } else if point.x > size.width - edgeMargin {
+                flipPage(direction: 1)
             }
-            return
+        }
+
+        let page = clampedPage
+        let count = page < pages.count ? pages[page].count : 0
+        let previous = lastPreview?.page == page ? lastPreview?.index : nil
+        let grid = gridGeometry
+        let index = grid.insertionIndex(at: point, count: count - (dragSource.page == page ? 1 : 0),
+                                        rows: rows, previous: previous)
+        let target = PageStripReordering.Location(page: page, index: index)
+        let hover = folderHover(at: point, from: previousPoint, page: page, source: dragSource)
+        if pager.drag.folderTargetID != hover.id { pager.drag.folderTargetID = hover.id }
+        guard hover.id == nil, target != lastPreview else { return }
+
+        if hover.approaching && !releasing {
+            pager.drag.openGapOnPause(at: CACurrentMediaTime()) {
+                previewInsertion(of: dragSource.id, at: target)
+            }
         } else {
-            folderTargetID = nil
+            previewInsertion(of: dragSource.id, at: target)
         }
+    }
 
-        let target = reorderSlot(for: point, draggingID: draggingID)
-        let key = "\(target.page):\(target.index)"
-        guard key != lastPreviewKey else { return }
-        lastPreviewKey = key
-
-        withAnimation(flow) {
-            let preview = reorderedPreview(draggingID: draggingID, target: target)
-            reorder.record(from: activePages, to: preview)
-            previewPages = preview
-        }
+    private func previewInsertion(of draggingID: String, at target: PageStripReordering.Location) {
+        lastPreview = target
+        let preview = PageStripReordering.preview(pages: pages, draggingID: draggingID,
+                                                   target: (target.page, target.index), perPage: perPage)
+        pager.reflow(from: activePages, to: preview, geometry: gridGeometry)
+        previewPages = preview
     }
 
     private func finishDrag(at point: CGPoint) {
-        guard let sessionID = dragPresentation?.id else { return }
-        withoutAnimation { dragPoint = point }
-        DispatchQueue.main.async {
-            guard dragPresentation?.id == sessionID, draggingID != nil else { return }
-            commitDrag(at: point, sessionID: sessionID)
+        guard let draggingID else { return }
+        // Mouse-up may arrive in a different cell from the last drag sample.
+        updateDrag(at: point, releasing: true)
+        let committed: [[LaunchEntry]]
+        if let target = pager.drag.folderTargetID, commitMergeToModel(draggingID: draggingID, targetID: target) {
+            committed = buildPages()
+        } else {
+            committed = clean(activePages)
+            if committed != pages { model.commitPages(committed) }
         }
-    }
-
-    private func commitDrag(at point: CGPoint, sessionID: UUID) {
-        guard let draggingID else {
-            cancelDrag()
-            return
-        }
-
-        let dropTargetID = folderTargetID ?? mergeTarget(at: point, excluding: draggingID)?.id
-        if let dropTargetID, commitMergeToModel(draggingID: draggingID, targetID: dropTargetID) {
-            withAnimation(flow, completionCriteria: .removed) {
-                let merged = buildPages()
-                reorder.record(from: activePages, to: merged)
-                pages = merged
-                previewPages = nil
-                self.draggingID = nil
-                self.folderTargetID = nil
-                self.lastPreviewKey = nil
-                prepareDragSettlement(landingEntry: nil)
-            } completion: {
-                completeDragSettlement(sessionID: sessionID)
-            }
-            return
-        }
-
-        let target = reorderSlot(for: point, draggingID: draggingID)
-        let committed = clean(previewPages ?? reorderedPreview(draggingID: draggingID, target: target))
-        let releasedEntry = entry(with: draggingID, in: pages)
-        withAnimation(flow, completionCriteria: .removed) {
-            reorder.record(from: activePages, to: committed, releasedID: draggingID)
-            pages = committed
-            previewPages = nil
-            self.draggingID = nil
-            self.folderTargetID = nil
-            self.lastPreviewKey = nil
-            prepareDragSettlement(landingEntry: releasedEntry)
-        } completion: {
-            completeDragSettlement(sessionID: sessionID)
-        }
-        model.commitPages(committed)
-    }
-
-    private func prepareDragSettlement(landingEntry: LaunchEntry?) {
-        guard var presentation = dragPresentation else { return }
-        let page = min(presentation.page, pageCount - 1)
-        presentation.isSettling = true
-        presentation.landingEntry = landingEntry
-        if let landingEntry, let location = locate(landingEntry.id, in: pages) {
-            presentation.landingPoint = gridGeometry.center(page: location.page, index: location.index,
-                                                            selectedPage: page)
-        }
-        if presentation.page != page {
-            presentation.page = page
-            presentation.stripOffset = CGFloat(page) * size.width
-            presentation.pageAnimationID = nil
-        }
-        dragPresentation = presentation
+        pager.reflow(from: activePages, to: committed, geometry: gridGeometry, releasing: true)
+        pages = committed
+        previewPages = nil
+        dragSource = nil
+        lastPreview = nil
         configurePager()
-        pager.jump(to: page)
-    }
-
-    private func completeDragSettlement(sessionID: UUID) {
-        guard dragPresentation?.id == sessionID else { return }
-        dragPresentation?.dropAnimationFinished = true
-        returnToStripIfReady()
-    }
-
-    private func returnToStripIfReady() {
-        guard let presentation = dragPresentation, presentation.canReturnToStrip else { return }
-        withoutAnimation {
-            configurePager()
-            pager.jump(to: presentation.page)
-            dragPresentation = nil
-            updatePagerLock()
-        }
-    }
-
-    private func animateDragPage(to page: Int) {
-        guard let presentation = dragPresentation else { return }
-        let offset = CGFloat(page) * size.width
-        guard presentation.stripOffset != offset else { return }
-        let animationID = UUID()
-        dragPresentation?.pageAnimationID = animationID
-        withAnimation(dragPageSpring, completionCriteria: .removed) {
-            dragPresentation?.page = page
-            dragPresentation?.stripOffset = offset
-        } completion: {
-            guard dragPresentation?.id == presentation.id,
-                  dragPresentation?.pageAnimationID == animationID else { return }
-            dragPresentation?.pageAnimationID = nil
-            returnToStripIfReady()
-        }
-        configurePager()
-        pager.jump(to: page)
-    }
-
-    private func withoutAnimation(_ changes: () -> Void) {
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction, changes)
+        updatePagerLock()
     }
 
     private func cancelDrag() {
-        guard let presentation = dragPresentation else {
-            draggingID = nil
-            folderTargetID = nil
-            previewPages = nil
-            lastPreviewKey = nil
-            return
-        }
-        withoutAnimation {
-            draggingID = nil
-            folderTargetID = nil
-            previewPages = nil
-            lastPreviewKey = nil
-            dragPresentation = nil
-            configurePager()
-            pager.jump(to: presentation.page)
-        }
+        pager.drag.cancel()
+        dragSource = nil
+        previewPages = nil
+        lastPreview = nil
     }
 
     private var clampedFolderReveal: CGFloat {
@@ -615,7 +450,7 @@ struct PagedLauncherView: View {
     private func sourceFrame(forFolderID folderID: String) -> CGRect {
         let entryID = "folder:" + folderID
         if let located = locate(entryID, in: pages) {
-            let center = center(page: located.page, index: located.index, selectedPage: 0)
+            let center = gridGeometry.center(page: located.page, index: located.index)
             return pager.viewportRect(fromStrip: CGRect(
                 x: center.x - cellWidth / 2,
                 y: center.y - cellHeight / 2,
@@ -634,39 +469,8 @@ struct PagedLauncherView: View {
         guard Date().timeIntervalSince(lastEdgeFlip) > 0.55 else { return }
         let next = min(max(clampedPage + direction, 0), navigablePageCount - 1)
         guard next != clampedPage else { return }
-        if next >= pages.count {
-            var expanded = previewPages ?? pages
-            while next >= expanded.count { expanded.append([]) }
-            previewPages = expanded
-        }
-        if dragPresentation != nil {
-            animateDragPage(to: next)
-        } else {
-            pager.snap(to: next)
-        }
+        pager.snap(to: next)
         lastEdgeFlip = Date()
-    }
-
-    private func position(
-        for placed: PlacedEntry,
-        indexMap: [String: (page: Int, index: Int)]
-    ) -> CGPoint {
-        gridGeometry.position(for: placed, indexMap: indexMap, draggingID: draggingID)
-    }
-
-    private func indexMap(for layout: [[LaunchEntry]]) -> [String: (page: Int, index: Int)] {
-        var map: [String: (page: Int, index: Int)] = [:]
-        map.reserveCapacity(layout.reduce(0) { $0 + $1.count })
-        for pageIndex in layout.indices {
-            for entryIndex in layout[pageIndex].indices {
-                map[layout[pageIndex][entryIndex].id] = (pageIndex, entryIndex)
-            }
-        }
-        return map
-    }
-
-    private func center(page: Int, index: Int, selectedPage: Int) -> CGPoint {
-        gridGeometry.center(page: page, index: index, selectedPage: selectedPage)
     }
 
     private func targetSlot(for point: CGPoint) -> (page: Int, index: Int) {
@@ -678,70 +482,23 @@ struct PagedLauncherView: View {
         return (page, min(slot, count))
     }
 
-    private func reorderSlot(for point: CGPoint, draggingID: String) -> (page: Int, index: Int) {
-        let page = clampedPage
-        var layout = pages
-        _ = removeEntry(draggingID, from: &layout)
-        while page >= layout.count { layout.append([]) }
-
-        let count = min(layout[page].count, perPage)
-        guard count > 0 else {
-            return (page, 0)
-        }
-
-        for index in 0..<count {
-            let center = center(page: page, index: index, selectedPage: clampedPage)
-            let row = index / columns
-            let column = index % columns
-            let isBefore = row == (min(max(Int((point.y - topInset) / (cellHeight + rowGap)), 0), rows - 1))
-                ? point.x < center.x
-                : point.y < center.y
-            if isBefore {
-                return (page, index)
-            }
-
-            if column == columns - 1 && point.y < center.y + (cellHeight + rowGap) / 2 {
-                return (page, index + 1)
-            }
-        }
-
-        return (page, count)
-    }
-
-    private func mergeTarget(at point: CGPoint, excluding id: String) -> LaunchEntry? {
-        // Folder creation follows the same layout used for visible icon positions.
-        // When reorder preview makes icons "yield", their merge hit zones move too.
-        let layout = activePages
-        for pageIndex in layout.indices {
-            for entryIndex in layout[pageIndex].indices {
-                let entry = layout[pageIndex][entryIndex]
-                guard entry.id != id else { continue }
-                let center = center(page: pageIndex, index: entryIndex, selectedPage: clampedPage)
-                let hitSize = settings.iconSize * 0.80
-                let iconCenterY = center.y - (settings.showLabels ? 12 : 0)
-                let hitRect = CGRect(
-                    x: center.x - hitSize / 2,
-                    y: iconCenterY - hitSize / 2,
-                    width: hitSize,
-                    height: hitSize
-                )
-                if hitRect.contains(point) {
-                    return entry
-                }
-            }
-        }
-        return nil
-    }
-
-    private func canMerge(draggingID: String, target: LaunchEntry) -> Bool {
-        guard let dragging = entry(with: draggingID, in: pages),
-              case .app = dragging else { return false }
-        switch target {
-        case .app:
-            return true
-        case .folder:
-            return true
-        }
+    private func folderHover(at point: CGPoint, from previous: CGPoint, page: Int, source: PlacedEntry)
+        -> (id: String?, approaching: Bool) {
+        guard case .app = source.entry, activePages.indices.contains(page) else { return (nil, false) }
+        let grid = gridGeometry
+        let entries = activePages[page]
+        let index = grid.insertionIndex(at: point, count: entries.count, rows: rows, previous: nil)
+        guard index < entries.count, entries[index].id != source.id else { return (nil, false) }
+        let center = grid.center(page: 0, index: index)
+        let radius = settings.iconSize * 0.40
+        let dx = point.x - center.x
+        let dy = point.y - center.y + (settings.showLabels ? 12 : 0)
+        if abs(dx) < radius && abs(dy) < radius { return (entries[index].id, false) }
+        // A reversal away from the icon should open the gap immediately.
+        let approaching = point == previous
+            || abs(dy) < radius && dx * (point.x - previous.x) < 0
+            || abs(dx) < radius && dy * (point.y - previous.y) < 0
+        return (nil, approaching)
     }
 
     private func commitMergeToModel(draggingID: String, targetID: String) -> Bool {
@@ -770,10 +527,6 @@ struct PagedLauncherView: View {
         return String(entryID.dropFirst(7))
     }
 
-    private func reorderedPreview(draggingID: String, target: (page: Int, index: Int)) -> [[LaunchEntry]] {
-        PageStripReordering.preview(pages: pages, draggingID: draggingID, target: target, perPage: perPage)
-    }
-
     private func removeEntry(_ id: String, from pages: inout [[LaunchEntry]]) -> LaunchEntry? {
         for pageIndex in pages.indices {
             if let entryIndex = pages[pageIndex].firstIndex(where: { $0.id == id }) {
@@ -790,11 +543,6 @@ struct PagedLauncherView: View {
             }
         }
         return nil
-    }
-
-    private func entry(with id: String, in layout: [[LaunchEntry]]) -> LaunchEntry? {
-        guard let located = locate(id, in: layout) else { return nil }
-        return layout[located.page][located.index]
     }
 
     private func cascadeOverflow(_ layout: inout [[LaunchEntry]]) {
@@ -1157,11 +905,9 @@ struct PagedLauncherView: View {
         layout[target.page].insert(.app(appID), at: insertIndex)
         cascadeOverflow(&layout)
 
-        withAnimation(flow) {
-            let preview = clean(layout)
-            reorder.record(from: activePages, to: preview)
-            previewPages = preview
-        }
+        let preview = clean(layout)
+        pager.reflow(from: activePages, to: preview, geometry: gridGeometry)
+        previewPages = preview
     }
 
     private func closeFolder() {

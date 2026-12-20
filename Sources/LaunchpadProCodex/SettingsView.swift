@@ -385,7 +385,7 @@ private struct LayoutMemoryRow: View {
 private struct AboutSettingsTab: View {
     private var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-            ?? "1.2.2"
+            ?? "1.2.5"
     }
 
     var body: some View {
