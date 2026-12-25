@@ -1,112 +1,105 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="LaunchpadPro logo">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="LaunchpadPro">
   <defs>
-    <linearGradient id="body" x1="112" y1="54" x2="902" y2="970" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset="0.54" stop-color="#F8F8F7"/>
-      <stop offset="1" stop-color="#E6E6E3"/>
+    <linearGradient id="case" x2="0" y2="1">
+      <stop stop-color="#f3f4f6"/>
+      <stop offset=".5" stop-color="#cfd1d4"/>
+      <stop offset="1" stop-color="#a9abb0"/>
     </linearGradient>
-
-    <linearGradient id="search" x1="254" y1="214" x2="772" y2="326" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#D7D8DA"/>
-      <stop offset="0.56" stop-color="#B7B9BC"/>
-      <stop offset="1" stop-color="#A5A7AA"/>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#64676b"/>
+      <stop offset=".04" stop-color="#acb0b5"/>
+      <stop offset=".24" stop-color="#f8faff"/>
+      <stop offset=".48" stop-color="#ffffff"/>
+      <stop offset=".65" stop-color="#8c8d91"/>
+      <stop offset=".94" stop-color="#55575c"/>
+      <stop offset="1" stop-color="#7e8086"/>
     </linearGradient>
-
-    <linearGradient id="searchShine" x1="278" y1="226" x2="736" y2="226" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.56"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    <linearGradient id="bevel" x2="0" y2="1">
+      <stop stop-color="white"/>
+      <stop offset=".46" stop-color="#fcfdff"/>
+      <stop offset="1" stop-color="#a4a6ab"/>
     </linearGradient>
-
-    <linearGradient id="orangeTile" x1="242" y1="392" x2="372" y2="522" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFC65D"/>
-      <stop offset="1" stop-color="#FF6F35"/>
+    <linearGradient id="steel" x1=".18" y1=".78" x2=".9" y2=".2">
+      <stop stop-color="#c9c9cb"/>
+      <stop offset=".48" stop-color="#c2c3c5"/>
+      <stop offset="1" stop-color="#b2b3b6"/>
     </linearGradient>
-
-    <linearGradient id="pinkTile" x1="447" y1="392" x2="577" y2="522" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FF78D3"/>
-      <stop offset="1" stop-color="#ED2C92"/>
+    <linearGradient id="graphite" x1=".22" y1=".74" x2=".81" y2=".15">
+      <stop stop-color="#424244"/>
+      <stop offset=".5" stop-color="#373739"/>
+      <stop offset="1" stop-color="#252527"/>
     </linearGradient>
-
-    <linearGradient id="greenTile" x1="652" y1="392" x2="782" y2="522" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#1FE5B0"/>
-      <stop offset="1" stop-color="#00B97E"/>
+    <linearGradient id="window" x1=".08" y1=".1" x2=".84" y2=".93">
+      <stop stop-color="#fafbfc"/>
+      <stop offset=".36" stop-color="#dbdcdf"/>
+      <stop offset=".58" stop-color="#e7e8ea"/>
+      <stop offset="1" stop-color="#acafb4"/>
     </linearGradient>
-
-    <linearGradient id="violetTile" x1="242" y1="600" x2="372" y2="730" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#EA7BFF"/>
-      <stop offset="1" stop-color="#A85BFF"/>
-    </linearGradient>
-
-    <linearGradient id="blueTile" x1="447" y1="600" x2="577" y2="730" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#73DAFF"/>
-      <stop offset="1" stop-color="#27AEEB"/>
-    </linearGradient>
-
-    <linearGradient id="grayTile" x1="652" y1="600" x2="782" y2="730" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#DCDDD9"/>
-      <stop offset="1" stop-color="#AEB0AD"/>
-    </linearGradient>
-
-    <filter id="bodyShadow" x="-10%" y="-9%" width="120%" height="124%">
-      <feDropShadow dx="0" dy="20" stdDeviation="20" flood-color="#000000" flood-opacity="0.20"/>
-      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000000" flood-opacity="0.08"/>
+    <radialGradient id="lathe" gradientUnits="userSpaceOnUse" cx="512" cy="512" r="3" spreadMethod="repeat">
+      <stop stop-color="#fff" stop-opacity=".05"/>
+      <stop offset=".5" stop-color="#222" stop-opacity=".045"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".05"/>
+    </radialGradient>
+    <filter id="soft" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="18"/>
     </filter>
-
-    <filter id="softInset" x="-10%" y="-10%" width="120%" height="130%">
-      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000000" flood-opacity="0.16"/>
-      <feDropShadow dx="0" dy="-2" stdDeviation="2" flood-color="#FFFFFF" flood-opacity="0.78"/>
+    <filter id="lift" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#101424" flood-opacity=".42"/>
+      <feDropShadow dx="0" dy="1" stdDeviation="2" flood-opacity=".35"/>
     </filter>
-
-    <filter id="tileShadow" x="-30%" y="-30%" width="160%" height="170%">
-      <feDropShadow dx="0" dy="11" stdDeviation="8" flood-color="#000000" flood-opacity="0.15"/>
+    <filter id="inset" color-interpolation-filters="sRGB">
+      <feOffset dy="7" in="SourceAlpha"/>
+      <feGaussianBlur stdDeviation="3" result="shadow"/>
+      <feComposite operator="out" in="SourceAlpha" in2="shadow"/>
     </filter>
-
-    <filter id="tinyHighlight" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="1.4"/>
-    </filter>
+    <path id="ship" d="M777 218Q800 216 798 239C789 385 723 540 593 605V639Q593 651 585 663
+      C553 714 481 773 425 802Q405 812 409 790L435 675Q436 667 427 669L401 676Q383 681 370 668
+      L330 628Q317 615 322 597L329 571Q331 562 322 564L207 590Q185 594 195 574
+      C224 518 283 446 334 414Q346 406 358 406H392C457 276 630 226 777 218Z
+      M308 644C244 648 223 684 223 750Q223 774 246 774C314 774 349 752 353 689
+      C338 714 310 726 270 724C268 684 283 659 308 644Z"/>
+    <clipPath id="face"><circle cx="512" cy="512" r="460"/></clipPath>
+    <clipPath id="hull"><use xlink:href="#ship"/></clipPath>
+    <g id="ray" fill-opacity=".16">
+      <path d="M0 0L-210 -600H210Z"/>
+      <path d="M0 0L-163 -600H163Z"/>
+      <path d="M0 0L-121 -600H121Z"/>
+      <path d="M0 0L-86 -600H86Z"/>
+      <path d="M0 0L-54 -600H54Z"/>
+      <path d="M0 0L-24 -600H24Z"/>
+    </g>
+    <g id="reflections" transform="translate(512 512)" filter="url(#soft)" fill="white">
+      <use xlink:href="#ray" transform="rotate(-57) scale(1.6 1)" fill="black" opacity=".27"/>
+      <use xlink:href="#ray" transform="rotate(-32)"/>
+      <use xlink:href="#ray" transform="rotate(-6) scale(1.3 1)" fill="black" opacity=".19"/>
+      <use xlink:href="#ray" transform="rotate(15)" opacity=".51"/>
+      <use xlink:href="#ray" transform="rotate(42)" opacity=".92"/>
+      <use xlink:href="#ray" transform="rotate(63) scale(1.4 1)" fill="black" opacity=".19"/>
+      <use xlink:href="#ray" transform="rotate(103) scale(1.8 1)" opacity=".36"/>
+      <use xlink:href="#ray" transform="rotate(133)" opacity=".81"/>
+      <use xlink:href="#ray" transform="rotate(163) scale(1.5 1)" fill="black" opacity=".31"/>
+    </g>
   </defs>
-
-  <rect width="1024" height="1024" fill="none"/>
-
-  <g filter="url(#bodyShadow)">
-    <rect x="58" y="48" width="908" height="920" rx="224" fill="url(#body)"/>
+  <rect width="1024" height="1024" fill="url(#case)"/>
+  <g filter="url(#lift)">
+    <circle cx="512" cy="512" r="478" fill="url(#rim)"/>
+    <circle cx="512" cy="512" r="466" fill="url(#bevel)"/>
   </g>
-
-  <path d="M166 138C254 88 366 72 512 72C664 72 776 90 858 142" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" opacity="0.54"/>
-
-  <g filter="url(#softInset)">
-    <rect x="256" y="222" width="512" height="96" rx="48" fill="url(#search)"/>
-    <rect x="270" y="232" width="484" height="26" rx="13" fill="url(#searchShine)" opacity="0.84"/>
+  <g clip-path="url(#face)">
+    <rect width="1024" height="1024" fill="url(#steel)"/>
+    <use xlink:href="#reflections"/>
+    <rect width="1024" height="1024" fill="url(#lathe)"/>
   </g>
-
-  <g fill="none" stroke="#F8FAFB" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" opacity="0.96">
-    <circle cx="318" cy="270" r="24"/>
-    <path d="M335 287L360 312"/>
+  <use xlink:href="#ship" y="6" fill="white" stroke="white" stroke-width="3"/>
+  <use xlink:href="#ship" y="-4" fill="#727377" stroke="#828386" stroke-width="3"/>
+  <g clip-path="url(#hull)">
+    <use xlink:href="#ship" fill="url(#graphite)"/>
+    <use xlink:href="#reflections" opacity=".29"/>
+    <rect width="1024" height="1024" fill="url(#lathe)" opacity=".5"/>
+    <use xlink:href="#ship" filter="url(#inset)" opacity=".91"/>
   </g>
-
-  <g fill="none" stroke="#8A8D91" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity="0.62">
-    <circle cx="318" cy="270" r="24"/>
-    <path d="M335 287L360 312"/>
+  <g filter="url(#lift)">
+    <circle cx="630" cy="375" r="56" fill="#17181c"/>
+    <circle cx="630" cy="372" r="50" fill="url(#window)" stroke="url(#bevel)" stroke-width="5"/>
   </g>
-
-  <g filter="url(#tileShadow)">
-    <rect x="242" y="392" width="130" height="130" rx="30" fill="url(#orangeTile)"/>
-    <rect x="447" y="392" width="130" height="130" rx="30" fill="url(#pinkTile)"/>
-    <rect x="652" y="392" width="130" height="130" rx="30" fill="url(#greenTile)"/>
-
-    <rect x="242" y="600" width="130" height="130" rx="30" fill="url(#violetTile)"/>
-    <rect x="447" y="600" width="130" height="130" rx="30" fill="url(#blueTile)"/>
-    <rect x="652" y="600" width="130" height="130" rx="30" fill="url(#grayTile)"/>
-  </g>
-
-  <g opacity="0.42" filter="url(#tinyHighlight)">
-    <path d="M268 414H328" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
-    <path d="M473 414H533" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
-    <path d="M678 414H738" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
-    <path d="M268 622H328" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
-    <path d="M473 622H533" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
-    <path d="M678 622H738" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
-  </g>
-
-  <path d="M278 814C382 850 642 850 746 814" fill="none" stroke="#C8C9C6" stroke-width="10" stroke-linecap="round" opacity="0.32"/>
 </svg>

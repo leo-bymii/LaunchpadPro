@@ -19,60 +19,38 @@ enum AppBranding {
 
     static func menuBarIcon() -> NSImage {
         let size = NSSize(width: 19, height: 19)
-        let image = NSImage(size: size)
-        image.lockFocus()
+        let image = NSImage(size: size, flipped: true) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            let rocket = CGMutablePath()
+            rocket.move(to: CGPoint(x: 16.5, y: 1.75))
+            rocket.addQuadCurve(to: CGPoint(x: 17.25, y: 2.5), control: CGPoint(x: 17.3, y: 1.7))
+            rocket.addQuadCurve(to: CGPoint(x: 12, y: 11.8), control: CGPoint(x: 16.8, y: 8.9))
+            rocket.addLine(to: CGPoint(x: 12, y: 13))
+            rocket.addQuadCurve(to: CGPoint(x: 7.75, y: 17.1), control: CGPoint(x: 10.7, y: 15.5))
+            rocket.addQuadCurve(to: CGPoint(x: 7.1, y: 16.6), control: CGPoint(x: 6.9, y: 17.55))
+            rocket.addLine(to: CGPoint(x: 7.75, y: 13.65))
+            rocket.addLine(to: CGPoint(x: 6.5, y: 14))
+            rocket.addLine(to: CGPoint(x: 5, y: 12.5))
+            rocket.addLine(to: CGPoint(x: 5.35, y: 11.25))
+            rocket.addLine(to: CGPoint(x: 2.4, y: 11.9))
+            rocket.addQuadCurve(to: CGPoint(x: 1.9, y: 11.25), control: CGPoint(x: 1.45, y: 12.1))
+            rocket.addQuadCurve(to: CGPoint(x: 6, y: 7), control: CGPoint(x: 3.5, y: 8.3))
+            rocket.addLine(to: CGPoint(x: 7.2, y: 7))
+            rocket.addQuadCurve(to: CGPoint(x: 16.5, y: 1.75), control: CGPoint(x: 10.1, y: 2.2))
+            rocket.closeSubpath()
+            rocket.addEllipse(in: CGRect(x: 10.9, y: 4.9, width: 3.2, height: 3.2))
 
-        NSColor.black.setStroke()
-        NSColor.black.setFill()
+            rocket.move(to: CGPoint(x: 2, y: 17))
+            rocket.addQuadCurve(to: CGPoint(x: 4.3, y: 13.6), control: CGPoint(x: 2, y: 13.7))
+            rocket.addQuadCurve(to: CGPoint(x: 5.4, y: 14.7), control: CGPoint(x: 5.3, y: 13.7))
+            rocket.addQuadCurve(to: CGPoint(x: 2, y: 17), control: CGPoint(x: 5.3, y: 17))
+            rocket.closeSubpath()
 
-        let outer = NSBezierPath(
-            roundedRect: NSRect(x: 2.1, y: 2.0, width: 14.8, height: 14.8),
-            xRadius: 4.6,
-            yRadius: 4.6
-        )
-        outer.lineWidth = 1.55
-        outer.stroke()
-
-        let body = NSBezierPath(roundedRect: NSRect(x: 8.1, y: 6.1, width: 3.4, height: 7.8), xRadius: 1.7, yRadius: 1.7)
-        body.fill()
-
-        let nose = NSBezierPath()
-        nose.move(to: NSPoint(x: 9.8, y: 15.3))
-        nose.curve(to: NSPoint(x: 12.1, y: 12.5), controlPoint1: NSPoint(x: 11.1, y: 14.6), controlPoint2: NSPoint(x: 11.8, y: 13.5))
-        nose.line(to: NSPoint(x: 7.5, y: 12.5))
-        nose.curve(to: NSPoint(x: 9.8, y: 15.3), controlPoint1: NSPoint(x: 7.8, y: 13.5), controlPoint2: NSPoint(x: 8.5, y: 14.6))
-        nose.close()
-        nose.fill()
-
-        let leftFin = NSBezierPath()
-        leftFin.move(to: NSPoint(x: 8.15, y: 7.1))
-        leftFin.line(to: NSPoint(x: 5.85, y: 4.85))
-        leftFin.curve(to: NSPoint(x: 7.4, y: 8.65), controlPoint1: NSPoint(x: 5.95, y: 6.35), controlPoint2: NSPoint(x: 6.55, y: 7.65))
-        leftFin.close()
-        leftFin.fill()
-
-        let rightFin = NSBezierPath()
-        rightFin.move(to: NSPoint(x: 11.45, y: 7.1))
-        rightFin.line(to: NSPoint(x: 13.75, y: 4.85))
-        rightFin.curve(to: NSPoint(x: 12.2, y: 8.65), controlPoint1: NSPoint(x: 13.65, y: 6.35), controlPoint2: NSPoint(x: 13.05, y: 7.65))
-        rightFin.close()
-        rightFin.fill()
-
-        let flame = NSBezierPath()
-        flame.move(to: NSPoint(x: 9.8, y: 2.9))
-        flame.curve(to: NSPoint(x: 11.0, y: 5.8), controlPoint1: NSPoint(x: 10.6, y: 4.0), controlPoint2: NSPoint(x: 11.0, y: 4.8))
-        flame.line(to: NSPoint(x: 8.6, y: 5.8))
-        flame.curve(to: NSPoint(x: 9.8, y: 2.9), controlPoint1: NSPoint(x: 8.6, y: 4.8), controlPoint2: NSPoint(x: 9.0, y: 4.0))
-        flame.close()
-        flame.fill()
-
-        let window = NSBezierPath(ovalIn: NSRect(x: 8.75, y: 10.1, width: 2.1, height: 2.1))
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current?.compositingOperation = .clear
-        window.fill()
-        NSGraphicsContext.restoreGraphicsState()
-
-        image.unlockFocus()
+            context.setFillColor(NSColor.black.cgColor)
+            context.addPath(rocket)
+            context.fillPath(using: .evenOdd)
+            return true
+        }
         image.isTemplate = true
         image.accessibilityDescription = "LaunchpadPro"
         return image
