@@ -1,19 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="LaunchpadPro">
   <defs>
-    <linearGradient id="case" x2="0" y2="1">
-      <stop stop-color="#f3f4f6"/>
-      <stop offset=".5" stop-color="#cfd1d4"/>
-      <stop offset="1" stop-color="#a9abb0"/>
-    </linearGradient>
-    <linearGradient id="rim" x2="0" y2="1">
-      <stop stop-color="#64676b"/>
-      <stop offset=".04" stop-color="#acb0b5"/>
-      <stop offset=".24" stop-color="#f8faff"/>
-      <stop offset=".48" stop-color="#ffffff"/>
-      <stop offset=".65" stop-color="#8c8d91"/>
-      <stop offset=".94" stop-color="#55575c"/>
-      <stop offset="1" stop-color="#7e8086"/>
-    </linearGradient>
     <linearGradient id="bevel" x2="0" y2="1">
       <stop stop-color="white"/>
       <stop offset=".46" stop-color="#fcfdff"/>
@@ -58,7 +44,6 @@
       C224 518 283 446 334 414Q346 406 358 406H392C457 276 630 226 777 218Z
       M308 644C244 648 223 684 223 750Q223 774 246 774C314 774 349 752 353 689
       C338 714 310 726 270 724C268 684 283 659 308 644Z"/>
-    <clipPath id="face"><circle cx="512" cy="512" r="460"/></clipPath>
     <clipPath id="hull"><use xlink:href="#ship"/></clipPath>
     <g id="ray" fill-opacity=".16">
       <path d="M0 0L-210 -600H210Z"/>
@@ -68,7 +53,7 @@
       <path d="M0 0L-54 -600H54Z"/>
       <path d="M0 0L-24 -600H24Z"/>
     </g>
-    <g id="reflections" transform="translate(512 512)" filter="url(#soft)" fill="white">
+    <g id="reflections" transform="translate(512 512) scale(1.3)" filter="url(#soft)" fill="white">
       <use xlink:href="#ray" transform="rotate(-57) scale(1.6 1)" fill="black" opacity=".27"/>
       <use xlink:href="#ray" transform="rotate(-32)"/>
       <use xlink:href="#ray" transform="rotate(-6) scale(1.3 1)" fill="black" opacity=".19"/>
@@ -80,16 +65,9 @@
       <use xlink:href="#ray" transform="rotate(163) scale(1.5 1)" fill="black" opacity=".31"/>
     </g>
   </defs>
-  <rect width="1024" height="1024" fill="url(#case)"/>
-  <g filter="url(#lift)">
-    <circle cx="512" cy="512" r="478" fill="url(#rim)"/>
-    <circle cx="512" cy="512" r="466" fill="url(#bevel)"/>
-  </g>
-  <g clip-path="url(#face)">
-    <rect width="1024" height="1024" fill="url(#steel)"/>
-    <use xlink:href="#reflections"/>
-    <rect width="1024" height="1024" fill="url(#lathe)"/>
-  </g>
+  <rect width="1024" height="1024" fill="url(#steel)"/>
+  <use xlink:href="#reflections"/>
+  <rect width="1024" height="1024" fill="url(#lathe)"/>
   <use xlink:href="#ship" y="6" fill="white" stroke="white" stroke-width="3"/>
   <use xlink:href="#ship" y="-4" fill="#727377" stroke="#828386" stroke-width="3"/>
   <g clip-path="url(#hull)">
